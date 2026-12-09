@@ -33,7 +33,34 @@ module "sentinel" {
   name                       = "core"
   environment                = "dev"
   tenant_id                  = data.azurerm_client_config.current.tenant_id
-  resource_group_name        = module.resource_group.resource_group_name
   subscription_id            = data.azurerm_client_config.current.subscription_id
   log_analytics_workspace_id = module.log-analytics.workspace_id
+
+  # Alert rules
+  enable_scheduled_rule = true
+  enable_fusion_rule    = true
+  fusion_enabled        = true
+
+  # Automation rule: add a triage task to every new incident
+  enable_automation_rule  = true
+  automation_enabled      = true
+  automation_display_name = "Triage new incidents"
+  automation_action_tasks = [
+    {
+      order       = 1
+      title       = "Triage"
+      description = "Review the incident and assign an owner."
+    }
+  ]
+  automation_action_incidents = [
+    {
+      order                  = 2
+      status                 = "Active"
+      severity               = "Medium"
+      owner_id               = null
+      labels                 = ["triage"]
+      classification         = null
+      classification_comment = null
+    }
+  ]
 }
