@@ -44,6 +44,7 @@ variable "managedby" {
 variable "extra_tags" {
   type        = map(string)
   default     = {}
+  nullable    = false
   description = "Extra tags to apply to resources."
 }
 
@@ -88,16 +89,31 @@ variable "enable" {
 variable "log_analytics_workspace_id" {
   type        = string
   description = "The resource ID of the Log Analytics Workspace where Sentinel is deployed."
+
+  validation {
+    condition     = can(regex("(?i)^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.OperationalInsights/workspaces/[^/]+$", var.log_analytics_workspace_id))
+    error_message = "log_analytics_workspace_id must be a Log Analytics workspace resource ID (/subscriptions/.../providers/Microsoft.OperationalInsights/workspaces/<name>)."
+  }
 }
 
 variable "tenant_id" {
   type        = string
   description = "The Azure AD tenant ID."
+
+  validation {
+    condition     = can(regex("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$", var.tenant_id))
+    error_message = "tenant_id must be a GUID."
+  }
 }
 
 variable "subscription_id" {
   type        = string
   description = "The Azure subscription ID."
+
+  validation {
+    condition     = can(regex("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$", var.subscription_id))
+    error_message = "subscription_id must be a GUID."
+  }
 }
 
 ##-----------------------------------------------------------------------------
@@ -318,6 +334,11 @@ variable "fusion_alert_rule_template_guid" {
   type        = string
   default     = "f71aba3d-28fb-450b-b192-4e76a83015c8"
   description = "Fusion alert rule template GUID."
+
+  validation {
+    condition     = var.fusion_alert_rule_template_guid == null ? true : can(regex("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$", var.fusion_alert_rule_template_guid))
+    error_message = "fusion_alert_rule_template_guid must be a GUID or null."
+  }
 }
 
 variable "fusion_enabled" {
@@ -329,15 +350,33 @@ variable "fusion_enabled" {
 variable "fusion_sources" {
   type = list(object({
     name    = string
-    enabled = bool
-    sub_types = list(object({
+    enabled = optional(bool, true)
+    sub_types = optional(list(object({
       name               = string
-      enabled            = bool
+      enabled            = optional(bool, true)
       severities_allowed = list(string)
-    }))
+    })), [])
   }))
   default     = []
-  description = "Fusion rule sources configuration."
+  nullable    = false
+  description = <<EOT
+Fusion rule sources configuration. Each entry:
+- `name`: source name, for example `Anomalies` or `Alert providers`.
+- `enabled`: whether the source is used. Default `true`.
+- `sub_types`: list of sub types, each with `name`, `enabled` (default `true`) and
+  `severities_allowed` (any of High, Medium, Low, Informational). Default `[]`.
+EOT
+
+  validation {
+    condition = alltrue(flatten([
+      for src in var.fusion_sources : [
+        for st in src.sub_types : [
+          for sev in st.severities_allowed : contains(["High", "Medium", "Low", "Informational"], sev)
+        ]
+      ]
+    ]))
+    error_message = "fusion_sources[*].sub_types[*].severities_allowed may only contain High, Medium, Low or Informational."
+  }
 }
 
 ##-----------------------------------------------------------------------------
@@ -353,6 +392,11 @@ variable "ml_behavior_analytics_template_guid" {
   type        = string
   default     = "737a2ce1-70a3-4968-9e90-3e6aca836abf"
   description = "ML Behavior Analytics template GUID."
+
+  validation {
+    condition     = var.ml_behavior_analytics_template_guid == null ? true : can(regex("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$", var.ml_behavior_analytics_template_guid))
+    error_message = "ml_behavior_analytics_template_guid must be a GUID or null."
+  }
 }
 
 variable "ml_behavior_analytics_enabled" {
@@ -386,12 +430,22 @@ variable "ms_security_severity_filter" {
   type        = list(string)
   default     = ["High", "Medium"]
   description = "Severity filter for MS Security Incident."
+
+  validation {
+    condition     = var.ms_security_severity_filter == null ? true : length(var.ms_security_severity_filter) > 0 && alltrue([for s in var.ms_security_severity_filter : contains(["High", "Medium", "Low", "Informational"], s)])
+    error_message = "ms_security_severity_filter needs at least one of High, Medium, Low, Informational."
+  }
 }
 
 variable "ms_security_template_guid" {
   type        = string
   default     = null
   description = "MS Security template GUID."
+
+  validation {
+    condition     = var.ms_security_template_guid == null ? true : can(regex("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$", var.ms_security_template_guid))
+    error_message = "ms_security_template_guid must be a GUID or null."
+  }
 }
 
 variable "ms_security_description" {
@@ -409,12 +463,14 @@ variable "ms_security_enabled" {
 variable "ms_security_display_name_filter" {
   type        = list(string)
   default     = []
+  nullable    = false
   description = "Display name filter."
 }
 
 variable "ms_security_display_name_exclude_filter" {
   type        = list(string)
   default     = []
+  nullable    = false
   description = "Display name exclude filter."
 }
 
@@ -437,6 +493,11 @@ variable "nrt_severity" {
   type        = string
   default     = "High"
   description = "Severity for NRT rule."
+
+  validation {
+    condition     = var.nrt_severity == null ? true : contains(["High", "Medium", "Low", "Informational"], var.nrt_severity)
+    error_message = "nrt_severity must be High, Medium, Low or Informational."
+  }
 }
 
 variable "nrt_query" {
@@ -449,6 +510,11 @@ variable "nrt_template_guid" {
   type        = string
   default     = null
   description = "NRT template GUID."
+
+  validation {
+    condition     = var.nrt_template_guid == null ? true : can(regex("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$", var.nrt_template_guid))
+    error_message = "nrt_template_guid must be a GUID or null."
+  }
 }
 
 variable "nrt_template_version" {
@@ -472,6 +538,7 @@ variable "nrt_enabled" {
 variable "nrt_custom_details" {
   type        = map(string)
   default     = {}
+  nullable    = false
   description = "Custom details for NRT rule."
 }
 
@@ -490,12 +557,14 @@ variable "nrt_suppression_duration" {
 variable "nrt_tactics" {
   type        = list(string)
   default     = []
+  nullable    = false
   description = "MITRE ATT&CK tactics."
 }
 
 variable "nrt_techniques" {
   type        = list(string)
   default     = []
+  nullable    = false
   description = "MITRE ATT&CK techniques."
 }
 
@@ -504,22 +573,35 @@ variable "nrt_event_grouping" {
     aggregation_method = string
   })
   default     = null
-  description = "Event grouping configuration."
+  description = <<EOT
+Event grouping configuration, or null to leave it unset.
+- `aggregation_method`: `AlertPerResult` or `SingleAlert`.
+EOT
+
+  validation {
+    condition     = var.nrt_event_grouping == null ? true : contains(["AlertPerResult", "SingleAlert"], try(var.nrt_event_grouping.aggregation_method, ""))
+    error_message = "nrt_event_grouping.aggregation_method must be AlertPerResult or SingleAlert."
+  }
 }
 
 variable "nrt_alert_details_override" {
   type = object({
-    description_format   = string
-    display_name_format  = string
-    severity_column_name = string
-    tactics_column_name  = string
-    dynamic_properties = list(object({
+    description_format   = optional(string)
+    display_name_format  = optional(string)
+    severity_column_name = optional(string)
+    tactics_column_name  = optional(string)
+    dynamic_properties = optional(list(object({
       name  = string
       value = string
-    }))
+    })), [])
   })
   default     = null
-  description = "Alert details override configuration."
+  description = <<EOT
+Alert details override configuration, or null to leave it unset. All attributes are optional:
+- `description_format`, `display_name_format`: format strings for the alert.
+- `severity_column_name`, `tactics_column_name`: query columns to read severity and tactics from.
+- `dynamic_properties`: list of `name` / `value` pairs. Default `[]`.
+EOT
 }
 
 variable "nrt_entity_mappings" {
@@ -531,7 +613,12 @@ variable "nrt_entity_mappings" {
     }))
   }))
   default     = []
-  description = "Entity mappings configuration."
+  nullable    = false
+  description = <<EOT
+Entity mappings configuration. Each entry:
+- `entity_type`: Sentinel entity type, for example `Account` or `IP`.
+- `field_mappings`: list of `identifier` (entity identifier) and `column_name` (query column).
+EOT
 }
 
 variable "nrt_sentinel_entity_mappings" {
@@ -539,7 +626,11 @@ variable "nrt_sentinel_entity_mappings" {
     column_name = string
   }))
   default     = []
-  description = "Sentinel entity mappings."
+  nullable    = false
+  description = <<EOT
+Sentinel entity mappings. Each entry:
+- `column_name`: query column that holds the Sentinel entity.
+EOT
 }
 
 variable "nrt_incident_configuration" {
@@ -567,6 +658,11 @@ variable "scheduled_severity" {
   type        = string
   default     = "Medium"
   description = "Severity for Scheduled rule."
+
+  validation {
+    condition     = var.scheduled_severity == null ? true : contains(["High", "Medium", "Low", "Informational"], var.scheduled_severity)
+    error_message = "scheduled_severity must be High, Medium, Low or Informational."
+  }
 }
 
 variable "scheduled_query" {
@@ -597,6 +693,11 @@ variable "scheduled_template_guid" {
   type        = string
   default     = null
   description = "Scheduled template GUID."
+
+  validation {
+    condition     = var.scheduled_template_guid == null ? true : can(regex("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$", var.scheduled_template_guid))
+    error_message = "scheduled_template_guid must be a GUID or null."
+  }
 }
 
 variable "scheduled_template_version" {
@@ -633,6 +734,11 @@ variable "scheduled_trigger_operator" {
   type        = string
   default     = "GreaterThan"
   description = "Trigger operator."
+
+  validation {
+    condition     = var.scheduled_trigger_operator == null ? true : contains(["Equal", "GreaterThan", "LessThan", "NotEqual"], var.scheduled_trigger_operator)
+    error_message = "scheduled_trigger_operator must be Equal, GreaterThan, LessThan or NotEqual."
+  }
 }
 
 variable "scheduled_trigger_threshold" {
@@ -680,22 +786,35 @@ variable "scheduled_event_grouping" {
     aggregation_method = string
   })
   default     = null
-  description = "Event grouping configuration."
+  description = <<EOT
+Event grouping configuration, or null to leave it unset.
+- `aggregation_method`: `AlertPerResult` or `SingleAlert`.
+EOT
+
+  validation {
+    condition     = var.scheduled_event_grouping == null ? true : contains(["AlertPerResult", "SingleAlert"], try(var.scheduled_event_grouping.aggregation_method, ""))
+    error_message = "scheduled_event_grouping.aggregation_method must be AlertPerResult or SingleAlert."
+  }
 }
 
 variable "scheduled_alert_details_override" {
   type = object({
-    description_format   = string
-    display_name_format  = string
-    severity_column_name = string
-    tactics_column_name  = string
-    dynamic_properties = list(object({
+    description_format   = optional(string)
+    display_name_format  = optional(string)
+    severity_column_name = optional(string)
+    tactics_column_name  = optional(string)
+    dynamic_properties = optional(list(object({
       name  = string
       value = string
-    }))
+    })), [])
   })
   default     = null
-  description = "Alert details override configuration."
+  description = <<EOT
+Alert details override configuration, or null to leave it unset. All attributes are optional:
+- `description_format`, `display_name_format`: format strings for the alert.
+- `severity_column_name`, `tactics_column_name`: query columns to read severity and tactics from.
+- `dynamic_properties`: list of `name` / `value` pairs. Default `[]`.
+EOT
 }
 
 variable "scheduled_entity_mappings" {
@@ -707,7 +826,12 @@ variable "scheduled_entity_mappings" {
     }))
   }))
   default     = []
-  description = "Entity mappings configuration."
+  nullable    = false
+  description = <<EOT
+Entity mappings configuration. Each entry:
+- `entity_type`: Sentinel entity type, for example `Account` or `IP`.
+- `field_mappings`: list of `identifier` (entity identifier) and `column_name` (query column).
+EOT
 }
 
 variable "scheduled_sentinel_entity_mappings" {
@@ -715,7 +839,11 @@ variable "scheduled_sentinel_entity_mappings" {
     column_name = string
   }))
   default     = []
-  description = "Sentinel entity mappings."
+  nullable    = false
+  description = <<EOT
+Sentinel entity mappings. Each entry:
+- `column_name`: query column that holds the Sentinel entity.
+EOT
 }
 
 variable "scheduled_incident_configuration" {
@@ -737,6 +865,11 @@ variable "threat_intelligence_template_guid" {
   type        = string
   default     = "0dd422ee-e6af-4204-b219-f59ac172e4c6"
   description = "Threat Intelligence template GUID."
+
+  validation {
+    condition     = var.threat_intelligence_template_guid == null ? true : can(regex("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$", var.threat_intelligence_template_guid))
+    error_message = "threat_intelligence_template_guid must be a GUID or null."
+  }
 }
 
 variable "threat_intelligence_enabled" {
@@ -758,6 +891,11 @@ variable "automation_rule_name" {
   type        = string
   default     = null
   description = "Automation rule name (UUID format)."
+
+  validation {
+    condition     = var.automation_rule_name == null ? true : can(regex("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$", var.automation_rule_name))
+    error_message = "automation_rule_name must be a GUID or null."
+  }
 }
 
 variable "automation_display_name" {
@@ -788,12 +926,22 @@ variable "automation_triggers_on" {
   type        = string
   default     = "Incidents"
   description = "What triggers the automation."
+
+  validation {
+    condition     = var.automation_triggers_on == null ? true : contains(["Alerts", "Incidents"], var.automation_triggers_on)
+    error_message = "automation_triggers_on must be Alerts or Incidents."
+  }
 }
 
 variable "automation_triggers_when" {
   type        = string
   default     = "Created"
   description = "When to trigger automation."
+
+  validation {
+    condition     = var.automation_triggers_when == null ? true : contains(["Created", "Updated"], var.automation_triggers_when)
+    error_message = "automation_triggers_when must be Created or Updated."
+  }
 }
 
 variable "automation_condition_json" {
@@ -805,33 +953,122 @@ variable "automation_condition_json" {
 variable "automation_action_incidents" {
   type = list(object({
     order                  = number
-    status                 = string
-    severity               = string
-    owner_id               = string
-    labels                 = list(string)
-    classification         = string
-    classification_comment = string
+    status                 = optional(string)
+    severity               = optional(string)
+    owner_id               = optional(string)
+    labels                 = optional(list(string))
+    classification         = optional(string)
+    classification_comment = optional(string)
   }))
   default     = []
-  description = "Incident actions."
+  nullable    = false
+  description = <<EOT
+Incident actions of the automation rule. Each entry:
+- `order`: position of the action in the rule.
+- `status`: `Active`, `Closed` or `New`. Optional.
+- `severity`: `High`, `Medium`, `Low` or `Informational`. Optional.
+- `owner_id`: object ID of the user or group to assign. Optional.
+- `labels`: labels to add. Optional.
+- `classification`: closing classification, required when `status = "Closed"`. Optional.
+- `classification_comment`: comment for the classification. Optional.
+EOT
+
+  validation {
+    condition = alltrue([
+      for a in var.automation_action_incidents : (
+        (a.status == null || contains(["Active", "Closed", "New"], coalesce(a.status, "x"))) &&
+        (a.severity == null || contains(["High", "Medium", "Low", "Informational"], coalesce(a.severity, "x"))) &&
+        (a.classification == null || contains([
+          "Undetermined",
+          "BenignPositive_SuspiciousButExpected",
+          "FalsePositive_IncorrectAlertLogic",
+          "FalsePositive_InaccurateData",
+          "TruePositive_SuspiciousActivity",
+        ], coalesce(a.classification, "x")))
+      )
+    ])
+    error_message = "automation_action_incidents: status must be Active, Closed or New; severity High, Medium, Low or Informational; classification one of Undetermined, BenignPositive_SuspiciousButExpected, FalsePositive_IncorrectAlertLogic, FalsePositive_InaccurateData, TruePositive_SuspiciousActivity."
+  }
 }
 
 variable "automation_action_tasks" {
   type = list(object({
     order       = number
     title       = string
-    description = string
+    description = optional(string)
   }))
   default     = []
-  description = "Task actions."
+  nullable    = false
+  description = <<EOT
+Task actions of the automation rule. Each entry:
+- `order`: position of the action in the rule.
+- `title`: task title.
+- `description`: task description. Optional.
+Azure rejects a rule whose only actions are tasks, so set `automation_action_incidents` or
+`automation_action_playbooks` too.
+EOT
+
+  validation {
+    condition     = length(var.automation_action_tasks) == 0 || length(var.automation_action_incidents) > 0 || length(var.automation_action_playbooks) > 0
+    error_message = "automation_action_tasks needs at least one entry in automation_action_incidents or automation_action_playbooks: Azure rejects an automation rule with only incident task actions."
+  }
 }
 
 variable "automation_action_playbooks" {
   type = list(object({
     logic_app_id = string
     order        = number
-    tenant_id    = string
+    tenant_id    = optional(string)
   }))
   default     = []
-  description = "Playbook actions."
+  nullable    = false
+  description = <<EOT
+Playbook actions of the automation rule. Each entry:
+- `logic_app_id`: resource ID of the Logic App to run.
+- `order`: position of the action in the rule.
+- `tenant_id`: tenant of the Logic App. Optional, defaults to the provider's tenant.
+EOT
+}
+
+##-----------------------------------------------------------------------------
+# Role assignments (standard interface)
+##-----------------------------------------------------------------------------
+variable "role_assignments" {
+  type = map(object({
+    role_definition_id_or_name             = string
+    principal_id                           = string
+    description                            = optional(string, null)
+    skip_service_principal_aad_check       = optional(bool, false)
+    condition                              = optional(string, null)
+    condition_version                      = optional(string, null)
+    delegated_managed_identity_resource_id = optional(string, null)
+    principal_type                         = optional(string, null)
+  }))
+  default     = {}
+  nullable    = false
+  description = <<EOT
+Role assignments on the Log Analytics workspace Sentinel is onboarded to, for example
+`Microsoft Sentinel Reader` or `Microsoft Sentinel Responder`. The map key is arbitrary. Each entry:
+- `role_definition_id_or_name`: role name, or a role definition resource ID.
+- `principal_id`: object ID of the user, group or service principal.
+- `description`: description of the assignment. Optional.
+- `skip_service_principal_aad_check`: skip the Entra ID check for a new service principal. Default `false`.
+- `condition`, `condition_version`: ABAC condition and its version (`2.0`). Optional.
+- `delegated_managed_identity_resource_id`: for cross-tenant scenarios. Optional.
+- `principal_type`: `User`, `Group` or `ServicePrincipal`. Optional.
+EOT
+
+  validation {
+    condition = alltrue([
+      for ra in var.role_assignments : ra.principal_type == null || contains(["User", "Group", "ServicePrincipal"], coalesce(ra.principal_type, "x"))
+    ])
+    error_message = "role_assignments[*].principal_type must be User, Group, ServicePrincipal or null."
+  }
+
+  validation {
+    condition = alltrue([
+      for ra in var.role_assignments : ra.condition_version == null || contains(["2.0"], coalesce(ra.condition_version, "x"))
+    ])
+    error_message = "role_assignments[*].condition_version must be 2.0 or null."
+  }
 }

@@ -25,7 +25,7 @@ resource "azurerm_sentinel_data_connector_azure_active_directory" "main" {
 }
 
 ##-----------------------------------------------------------------------------
-# Random UUID (Automation Rulegit status)
+# Random UUID (Automation Rule)
 ##-----------------------------------------------------------------------------
 resource "random_uuid" "automation_rule" {
   count = var.enable && var.enable_automation_rule ? 1 : 0

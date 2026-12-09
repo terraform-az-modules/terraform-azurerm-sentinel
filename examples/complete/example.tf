@@ -18,7 +18,7 @@ module "resource_group" {
 # ------------------------------------------------------------------------------
 module "log-analytics" {
   source                      = "terraform-az-modules/log-analytics/azurerm"
-  version                     = "2.1.0"
+  version                     = "2.1.1"
   name                        = "core"
   environment                 = "dev"
   label_order                 = ["name", "environment", "location"]
@@ -54,13 +54,18 @@ module "sentinel" {
   ]
   automation_action_incidents = [
     {
-      order                  = 2
-      status                 = "Active"
-      severity               = "Medium"
-      owner_id               = null
-      labels                 = ["triage"]
-      classification         = null
-      classification_comment = null
+      order    = 2
+      status   = "Active"
+      severity = "Medium"
+      labels   = ["triage"]
     }
   ]
+
+  # Read access to Sentinel data for the identity running Terraform
+  role_assignments = {
+    sentinel_reader = {
+      role_definition_id_or_name = "Microsoft Sentinel Reader"
+      principal_id               = data.azurerm_client_config.current.object_id
+    }
+  }
 }

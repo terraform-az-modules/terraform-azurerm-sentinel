@@ -120,3 +120,26 @@ output "sentinel_workspace_id" {
   value       = try(azurerm_sentinel_log_analytics_workspace_onboarding.main[0].workspace_id, null)
   description = "The ID of the Sentinel enabled Log Analytics Workspace"
 }
+
+##-----------------------------------------------------------------------------
+## Standard outputs
+##-----------------------------------------------------------------------------
+output "resource_id" {
+  value       = try(azurerm_sentinel_log_analytics_workspace_onboarding.main[0].id, null)
+  description = "Resource ID of the Sentinel onboarding state on the Log Analytics workspace."
+}
+
+output "name" {
+  value       = var.enable ? reverse(split("/", var.log_analytics_workspace_id))[0] : null
+  description = "Name of the Log Analytics workspace Sentinel is onboarded to."
+}
+
+output "resource" {
+  value       = try(azurerm_sentinel_log_analytics_workspace_onboarding.main[0], null)
+  description = "The azurerm_sentinel_log_analytics_workspace_onboarding resource (holds no secrets)."
+}
+
+output "role_assignment_ids" {
+  value       = { for k, ra in azurerm_role_assignment.main : k => ra.id }
+  description = "Map of role assignment IDs on the workspace, keyed like var.role_assignments."
+}

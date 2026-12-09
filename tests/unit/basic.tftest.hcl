@@ -56,6 +56,21 @@ run "defaults" {
     condition     = output.sentinel_workspace_id == var.log_analytics_workspace_id
     error_message = "sentinel_workspace_id output should be the onboarded workspace."
   }
+
+  assert {
+    condition     = output.resource_id == azurerm_sentinel_log_analytics_workspace_onboarding.main[0].id && output.name == "log-core-dev"
+    error_message = "resource_id should be the onboarding ID and name the workspace name."
+  }
+
+  assert {
+    condition     = output.resource.workspace_id == var.log_analytics_workspace_id
+    error_message = "resource output should be the onboarding resource."
+  }
+
+  assert {
+    condition     = length(azurerm_role_assignment.main) == 0 && length(output.role_assignment_ids) == 0
+    error_message = "No role assignments by default."
+  }
 }
 
 # Code behind the azurerm floor (4.43.0): fusion rule without `name` and the
@@ -77,13 +92,10 @@ run "fusion_and_automation_rule" {
     ]
     automation_action_incidents = [
       {
-        order                  = 2
-        status                 = "Active"
-        severity               = "Medium"
-        owner_id               = null
-        labels                 = ["triage"]
-        classification         = null
-        classification_comment = null
+        order    = 2
+        status   = "Active"
+        severity = "Medium"
+        labels   = ["triage"]
       }
     ]
   }
@@ -137,6 +149,12 @@ run "disabled" {
     enable_fusion_rule     = true
     enable_automation_rule = true
     enable_aad_connector   = true
+    role_assignments = {
+      reader = {
+        role_definition_id_or_name = "Microsoft Sentinel Reader"
+        principal_id               = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+      }
+    }
   }
 
   assert {
@@ -150,13 +168,127 @@ run "disabled" {
       length(azurerm_sentinel_alert_rule_fusion.main) == 0 &&
       length(azurerm_sentinel_automation_rule.main) == 0 &&
       length(azurerm_sentinel_data_connector_azure_active_directory.main) == 0 &&
-      length(random_uuid.automation_rule) == 0
+      length(random_uuid.automation_rule) == 0 &&
+      length(azurerm_role_assignment.main) == 0
     )
     error_message = "No resources when enable = false, even with features switched on."
   }
 
   assert {
-    condition     = output.sentinel_workspace_id == null && output.sentinel_alert_rule_scheduled_id == null
+    condition     = output.sentinel_workspace_id == null && output.sentinel_alert_rule_scheduled_id == null && output.resource_id == null && output.name == null
     error_message = "Outputs should be null when the module is disabled."
   }
+}
+
+# Role assignments on the workspace: by role name and by role definition ID.
+run "role_assignments" {
+  command = plan
+
+  variables {
+    role_assignments = {
+      reader = {
+        role_definition_id_or_name = "Microsoft Sentinel Reader"
+        principal_id               = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+        principal_type             = "Group"
+      }
+      responder = {
+        role_definition_id_or_name = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/3e150937-b8fe-4cfb-8069-0eaf05ecd056"
+        principal_id               = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+      }
+    }
+  }
+
+  assert {
+    condition     = length(azurerm_role_assignment.main) == 2
+    error_message = "One role assignment per map entry."
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.main["reader"].scope == var.log_analytics_workspace_id && azurerm_role_assignment.main["reader"].role_definition_name == "Microsoft Sentinel Reader"
+    error_message = "A role name should go to role_definition_name, scoped to the workspace."
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.main["responder"].role_definition_id == "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/3e150937-b8fe-4cfb-8069-0eaf05ecd056"
+    error_message = "A role definition ID should go to role_definition_id."
+  }
+}
+
+# Incident action with only `order` and `severity`: the other attributes are optional.
+run "incident_action_optional_attributes" {
+  command = plan
+
+  variables {
+    enable_automation_rule = true
+    automation_action_incidents = [
+      {
+        order    = 1
+        severity = "High"
+      }
+    ]
+  }
+
+  assert {
+    condition     = azurerm_sentinel_automation_rule.main[0].action_incident[0].severity == "High" && azurerm_sentinel_automation_rule.main[0].action_incident[0].owner_id == null
+    error_message = "Incident action should accept only order and severity."
+  }
+}
+
+# Azure rejects an automation rule with only task actions: the module stops it at plan.
+run "tasks_without_other_actions_rejected" {
+  command = plan
+
+  variables {
+    enable_automation_rule = true
+    automation_action_tasks = [
+      {
+        order = 1
+        title = "Triage"
+      }
+    ]
+  }
+
+  expect_failures = [var.automation_action_tasks]
+}
+
+# Enum and GUID validations.
+run "invalid_severity_rejected" {
+  command = plan
+
+  variables {
+    scheduled_severity = "Critical"
+  }
+
+  expect_failures = [var.scheduled_severity]
+}
+
+run "invalid_fusion_severity_rejected" {
+  command = plan
+
+  variables {
+    enable_fusion_rule = true
+    fusion_sources = [
+      {
+        name = "Anomalies"
+        sub_types = [
+          {
+            name               = "x"
+            severities_allowed = ["Critical"]
+          }
+        ]
+      }
+    ]
+  }
+
+  expect_failures = [var.fusion_sources]
+}
+
+run "invalid_tenant_id_rejected" {
+  command = plan
+
+  variables {
+    tenant_id = "not-a-guid"
+  }
+
+  expect_failures = [var.tenant_id]
 }
